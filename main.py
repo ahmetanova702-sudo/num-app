@@ -1,5 +1,6 @@
 import math
 import flet as ft
+import flet.canvas as cv
 
 def calc_errors_all(exact: float, approx: float, x: float, ex: float, y: float, ey: float):
     abs_e = abs(exact - approx)
@@ -153,26 +154,48 @@ def fit_exp(xs, ys):
     b0, b1 = fit_poly(xs, [math.log(y) for y in ys], 1)
     return math.exp(b0), b1
 
-def make_chart(series_list, min_x, max_x, min_y, max_y):
-    data_series = []
-    for pts, color, curved in series_list:
-        data_series.append(
-            ft.LineChartData(
-                data_points=[ft.LineChartDataPoint(round(px, 3), round(py, 3)) for px, py in pts],
-                stroke_width=2.5,
-                color=color,
-                curved=curved,
-            )
-        )
-    return ft.LineChart(
-        data_series=data_series,
-        min_x=min_x, max_x=max_x, min_y=min_y, max_y=max_y,
-        border=ft.border.all(1, ft.Colors.GREY_400),
-        horizontal_grid_lines=ft.ChartGridLines(interval=max(1, round((max_y - min_y) / 5, 1)), color=ft.Colors.GREY_200, width=1),
-        vertical_grid_lines=ft.ChartGridLines(interval=max(0.5, round((max_x - min_x) / 5, 1)), color=ft.Colors.GREY_200, width=1),
-        left_axis=ft.ChartAxis(labels_size=35),
-        bottom_axis=ft.ChartAxis(labels_size=25),
-        expand=True,
+def make_plot(series_list, min_x, max_x, min_y, max_y):
+    w, h = 320, 200
+    pad = 22
+    dx = (max_x - min_x) or 1
+    dy = (max_y - min_y) or 1
+
+    def to_px(vx, vy):
+        px = pad + ((vx - min_x) / dx) * (w - 2 * pad)
+        py = h - pad - ((vy - min_y) / dy) * (h - 2 * pad)
+        return px, py
+
+    shapes = [
+        cv.Rect(0, 0, w, h, paint=ft.Paint(color=ft.Colors.WHITE, style=ft.PaintingStyle.FILL)),
+        cv.Rect(pad, pad, w - 2 * pad, h - 2 * pad, paint=ft.Paint(color=ft.Colors.GREY_400, style=ft.PaintingStyle.STROKE, stroke_width=1)),
+    ]
+
+    if min_y <= 0 <= max_y:
+        _, y0 = to_px(min_x, 0)
+        shapes.append(cv.Line(pad, y0, w - pad, y0, paint=ft.Paint(color=ft.Colors.GREY_500, stroke_width=1)))
+    if min_x <= 0 <= max_x:
+        x0, _ = to_px(0, min_y)
+        shapes.append(cv.Line(x0, pad, x0, h - pad, paint=ft.Paint(color=ft.Colors.GREY_500, stroke_width=1)))
+
+    for pts, color, dots_only in series_list:
+        paint = ft.Paint(color=color, stroke_width=2.2, style=ft.PaintingStyle.STROKE)
+        dot_paint = ft.Paint(color=color, style=ft.PaintingStyle.FILL)
+        if dots_only:
+            for vx, vy in pts:
+                px, py = to_px(vx, vy)
+                shapes.append(cv.Circle(px, py, 3.5, paint=dot_paint))
+        else:
+            for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+                px1, py1 = to_px(x1, y1)
+                px2, py2 = to_px(x2, y2)
+                shapes.append(cv.Line(px1, py1, px2, py2, paint=paint))
+
+    return ft.Container(
+        content=cv.Canvas(shapes=shapes, width=w, height=h),
+        alignment=ft.Alignment.CENTER,
+        border=ft.Border.all(1, ft.Colors.GREY_300),
+        border_radius=8,
+        padding=4,
     )
 
 def main(page: ft.Page):
@@ -199,12 +222,12 @@ def main(page: ft.Page):
         page.update()
 
     view_err = ft.Column([
-        ft.Text("1. Теория погрешностей", size=20, weight="bold"),
+        ft.Text("1. Теория погрешностей", size=20, weight=ft.FontWeight.BOLD),
         ft.Text("Δ = |x - x*|,  δ = (Δ / |x|) · 100%", italic=True, color=ft.Colors.BLUE_700),
         e_tochn, e_pribl,
         ft.Row([e_x, e_ex]),
         ft.Row([e_y, e_ey]),
-        ft.ElevatedButton("Рассчитать", on_click=run_err, icon=ft.Icons.CALCULATE),
+        ft.Button("Рассчитать", on_click=run_err, icon=ft.Icons.CALCULATE),
         ft.Container(out_err, padding=10, bgcolor=ft.Colors.GREY_100, border_radius=8)
     ])
 
@@ -212,8 +235,8 @@ def main(page: ft.Page):
     d_x = ft.TextField(label="Точка x0", value="2.0", dense=True, expand=True)
     d_a = ft.TextField(label="От a", value="-4", dense=True, expand=True)
     d_b = ft.TextField(label="До b", value="4", dense=True, expand=True)
-    out_diff = ft.Text(size=14, weight="bold")
-    chart_diff_box = ft.Container(height=230)
+    out_diff = ft.Text(size=14, weight=ft.FontWeight.BOLD)
+    chart_diff_box = ft.Container()
 
     def run_diff(e):
         try:
@@ -228,8 +251,8 @@ def main(page: ft.Page):
                 pts_f.append((vx, eval_f(expr, vx)))
                 pts_df.append((vx, eval_df(expr, vx)))
             all_y = [p[1] for p in pts_f + pts_df]
-            chart_diff_box.content = make_chart(
-                [(pts_f, ft.Colors.BLUE, True), (pts_df, ft.Colors.RED, True)],
+            chart_diff_box.content = make_plot(
+                [(pts_f, ft.Colors.BLUE, False), (pts_df, ft.Colors.RED, False)],
                 a, b, min(all_y) - 1, max(all_y) + 1
             )
         except Exception as ex:
@@ -237,11 +260,11 @@ def main(page: ft.Page):
         page.update()
 
     view_diff = ft.Column([
-        ft.Text("2. Производная и график", size=20, weight="bold"),
+        ft.Text("2. Производная и график", size=20, weight=ft.FontWeight.BOLD),
         ft.Text("Синий — f(x), Красный — f'(x)", italic=True, color=ft.Colors.BLUE_700),
         d_expr,
         ft.Row([d_x, d_a, d_b]),
-        ft.ElevatedButton("Вычислить и построить", on_click=run_diff, icon=ft.Icons.SHOW_CHART),
+        ft.Button("Вычислить и построить", on_click=run_diff, icon=ft.Icons.SHOW_CHART),
         out_diff,
         chart_diff_box
     ])
@@ -251,7 +274,7 @@ def main(page: ft.Page):
     r_b = ft.TextField(label="b", value="4", dense=True, expand=True)
     r_step = ft.TextField(label="Шаг", value="0.3", dense=True, expand=True)
     out_roots = ft.Text(size=14)
-    chart_roots_box = ft.Container(height=230)
+    chart_roots_box = ft.Container()
 
     def run_roots(e):
         try:
@@ -260,10 +283,9 @@ def main(page: ft.Page):
             out_roots.value = solve_all_roots(expr, a, b, step)
 
             pts_f = [(a + i * (b - a) / 50, eval_f(expr, a + i * (b - a) / 50)) for i in range(51)]
-            pts_zero = [(a, 0), (b, 0)]
             all_y = [p[1] for p in pts_f]
-            chart_roots_box.content = make_chart(
-                [(pts_f, ft.Colors.BLUE, True), (pts_zero, ft.Colors.GREY_500, False)],
+            chart_roots_box.content = make_plot(
+                [(pts_f, ft.Colors.BLUE, False)],
                 a, b, min(all_y) - 1, max(all_y) + 1
             )
         except Exception as ex:
@@ -271,11 +293,11 @@ def main(page: ft.Page):
         page.update()
 
     view_roots = ft.Column([
-        ft.Text("3. Корни уравнений", size=20, weight="bold"),
+        ft.Text("3. Корни уравнений", size=20, weight=ft.FontWeight.BOLD),
         ft.Text("Дихотомия, метод хорд и метод Ньютона", italic=True, color=ft.Colors.BLUE_700),
         r_expr,
         ft.Row([r_a, r_b, r_step]),
-        ft.ElevatedButton("Найти корни", on_click=run_roots, icon=ft.Icons.SEARCH),
+        ft.Button("Найти корни", on_click=run_roots, icon=ft.Icons.SEARCH),
         chart_roots_box,
         ft.Container(out_roots, padding=10, bgcolor=ft.Colors.GREY_100, border_radius=8)
     ])
@@ -285,7 +307,7 @@ def main(page: ft.Page):
     i_xi = ft.TextField(label="x (интерп.)", value="2.5", dense=True, expand=True)
     i_xe = ft.TextField(label="x (экстрап.)", value="6.0", dense=True, expand=True)
     out_interp = ft.Text(size=14)
-    chart_interp_box = ft.Container(height=230)
+    chart_interp_box = ft.Container()
 
     def run_interp(e):
         try:
@@ -319,8 +341,8 @@ def main(page: ft.Page):
             pts_nodes = list(zip(xs, ys))
             all_y = [p[1] for p in pts_spl + pts_pol + pts_nodes]
 
-            chart_interp_box.content = make_chart(
-                [(pts_spl, ft.Colors.PURPLE, True), (pts_pol, ft.Colors.ORANGE, True), (pts_nodes, ft.Colors.BLACK, False)],
+            chart_interp_box.content = make_plot(
+                [(pts_spl, ft.Colors.PURPLE, False), (pts_pol, ft.Colors.ORANGE, False), (pts_nodes, ft.Colors.BLACK, True)],
                 x_min, x_max, min(all_y) - 1, max(all_y) + 1
             )
         except Exception as ex:
@@ -328,16 +350,19 @@ def main(page: ft.Page):
         page.update()
 
     view_interp = ft.Column([
-        ft.Text("4. Интерполяция и Экстраполяция", size=20, weight="bold"),
+        ft.Text("4. Интерполяция и Экстраполяция", size=20, weight=ft.FontWeight.BOLD),
         ft.Text("Фиолетовый — сплайн, Оранжевый — прогноз", italic=True, color=ft.Colors.BLUE_700),
         i_xs, i_ys,
         ft.Row([i_xi, i_xe]),
-        ft.ElevatedButton("Рассчитать", on_click=run_interp, icon=ft.Icons.TIMELINE),
+        ft.Button("Рассчитать", on_click=run_interp, icon=ft.Icons.TIMELINE),
         chart_interp_box,
         ft.Container(out_interp, padding=10, bgcolor=ft.Colors.GREY_100, border_radius=8)
     ])
 
-    run_err(None); run_diff(None); run_roots(None); run_interp(None)
+    run_err(None)
+    run_diff(None)
+    run_roots(None)
+    run_interp(None)
 
     body = ft.Container(content=view_err, padding=15)
     views = [view_err, view_diff, view_roots, view_interp]
@@ -358,4 +383,3 @@ def main(page: ft.Page):
     page.add(body)
 
 ft.run(main)
-
