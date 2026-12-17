@@ -12,11 +12,10 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - run: |
           sudo apt-get update && sudo apt-get install -y libmpv-dev
           pip install flet flet-cli
-          flet build apk --yes
+          yes | flet build apk
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
