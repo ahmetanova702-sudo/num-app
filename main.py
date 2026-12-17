@@ -357,4 +357,5 @@ def main(page: ft.Page):
     )
     page.add(body)
 
-ft.app(target=main)
+ft.run(main)
+
